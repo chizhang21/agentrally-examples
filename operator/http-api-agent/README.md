@@ -9,11 +9,10 @@ The default demo mode uses `TestModel` to return a fixed response without model 
 It keeps no conversation history or files.
 
 The image runs as a non-root user and registers no shell, browser or filesystem tools.
-Optional real model mode supports an OpenAI-compatible provider and requires a Bearer token.
 
 ## Prerequisites
 
-Install [AgentRally Operator and agent-sandbox](https://github.com/chizhang21/agentrally-operator#quick-start).
+Follow the [Operator prerequisites](../README.md#prerequisites) to install AgentRally and agent-sandbox.
 The default example needs no model credentials, Gateway, PVC or additional RuntimeClass.
 
 Get the manifests and run the remaining commands from this repository's root:
@@ -95,9 +94,26 @@ kubectl -n agentrally-http-api-agent patch agentinstance http-api-agent --type=m
 Repeat [Call and verify](#call-and-verify) with the new Pod to confirm the Agent responds again.
 For GitOps, add or remove `spec.operatingMode: Suspended` in the manifest instead.
 
+## Optional warm start
+
+On a fresh deployment, enable the commented `prewarming` settings in both the Group and the Definition.
+The Group allows one spare and the Definition requests it.
+Run the AgentGroup command from [Deploy](#deploy).
+Then wait for the spare before creating the AgentInstance.
+
+```sh
+kubectl apply -f operator/http-api-agent/04-agent-definition.yaml
+kubectl wait --for=condition=Prepared --timeout=300s -n agentrally-http-api-agent agentdefinition/http-api-agent
+kubectl apply -f operator/http-api-agent/04-agent.yaml && kubectl -n agentrally-http-api-agent wait agentinstance/http-api-agent --for=condition=Ready --timeout=300s
+kubectl -n agentrally-http-api-agent get agentinstance http-api-agent -o jsonpath='{.status.provisioning.launchType}{"\n"}'
+```
+
+With the spare available, this prints `warm`.
+Enabling preparation after an Instance is running supplies capacity for subsequent allocations.
+
 ## Connect a model
 
-Copy the Secret template before supplying credentials:
+To use an OpenAI-compatible provider, copy the Secret template before supplying credentials.
 
 ```sh
 mkdir -p secrets
@@ -114,7 +130,7 @@ kubectl apply -f secrets/http-api-agent-credentials.yaml
 Uncomment `container.env` and `modelProvider` in [04-agent-definition.yaml](04-agent-definition.yaml).
 Set the provider URL and model name, then apply the AgentDefinition.
 Wait for its current-generation `Ready` condition and copy `status.currentRevision`.
-Set the AgentInstance's `spec.revision` to that hash and change `spec.restartToken` in the same update.
+Set `spec.revision` in [04-agent.yaml](04-agent.yaml) to that hash.
 Apply the AgentInstance and wait for `Ready`.
 
 Model mode rejects startup without an Agent API token and model name.

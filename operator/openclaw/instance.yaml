@@ -8,6 +8,7 @@ spec:
     name: openclaw
   definitionRef:
     name: openclaw
+  # Alice keeps this PVC across suspend, revision upgrades and Instance deletion.
   workspace:
     exclusive: true
     existingClaimRef:

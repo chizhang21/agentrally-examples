@@ -1,0 +1,8 @@
+apiVersion: arally.io/v1alpha1
+kind: AgentGroup
+metadata:
+  name: hermes
+spec:
+  # The official image boots its s6 supervisor as root and drops privileges for Hermes.
+  namespace: agentrally-hermes
+  podSecurity: Baseline

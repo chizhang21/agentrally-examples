@@ -1,0 +1,49 @@
+apiVersion: arally.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: hermes
+  namespace: agentrally-hermes
+spec:
+  agentGroupRef:
+    name: hermes
+  template: assistant
+  security:
+    profile: AnyUID
+    serviceAccountName: hermes-runtime
+  container:
+    image: docker.io/nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
+    # Pin the model route outside the retained workspace, then hand PID 1 to the upstream entrypoint.
+    command: [/bin/sh, -ec]
+    args:
+    - |
+      mkdir -p /etc/hermes
+      cat > /etc/hermes/config.yaml <<'YAML'
+      model:
+        provider: custom
+        base_url: "REPLACE_WITH_CUSTOM_PROVIDER_BASE_URL"
+        default: "REPLACE_WITH_CUSTOM_PROVIDER_MODEL_ID"
+        key_env: CUSTOM_PROVIDER_API_KEY
+      YAML
+      exec /opt/hermes/docker/entrypoint-dispatch.sh gateway run
+    env:
+    - name: API_SERVER_ENABLED
+      value: "true"
+    - name: API_SERVER_HOST
+      value: "127.0.0.1"
+    - name: API_SERVER_KEY
+      valueFrom:
+        secretKeyRef:
+          name: hermes-credentials
+          key: API_SERVER_KEY
+    - name: CUSTOM_PROVIDER_API_KEY
+      valueFrom:
+        secretKeyRef:
+          name: hermes-credentials
+          key: CUSTOM_PROVIDER_API_KEY
+    - name: HERMES_HOME
+      value: /opt/data
+    readinessProbe:
+      exec:
+        command: [curl, --fail, --silent, --max-time, "3", "http://127.0.0.1:8642/health"]
+      periodSeconds: 10
+      timeoutSeconds: 5

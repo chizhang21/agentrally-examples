@@ -26,7 +26,7 @@ The writable HOME also retains `.config/openclaw` credentials.
 
 ## Prerequisites
 
-Install [AgentRally Operator and agent-sandbox](https://github.com/chizhang21/agentrally-operator#quick-start).
+Follow the [Operator prerequisites](../README.md#prerequisites) for installation and revision-upgrade support.
 
 A default filesystem StorageClass must support the image UID/GID 1000.
 Configure [workspace.yaml](workspace.yaml) if another class is needed.
@@ -41,13 +41,14 @@ cd agentrally-examples
 
 ## Deploy
 
-Create the AgentGroup, then its Secret and PVC, followed by the AgentDefinition and AgentInstance:
+Create the AgentGroup, then its Secret and PVC, followed by the AgentDefinition and AgentInstance.
+Allow up to 15 minutes for the initial image pull and Gateway startup on an empty node.
 
 ```sh
 kubectl apply -f operator/openclaw/group.yaml && kubectl wait agentgroup/openclaw --for=condition=Ready --timeout=120s
 # Supply a private token file; do not commit it.
 kubectl -n agentrally-openclaw create secret generic alice-gateway --from-file=token=/path/to/token
-kubectl apply -f operator/openclaw/workspace.yaml -f operator/openclaw/definition.yaml -f operator/openclaw/instance.yaml && kubectl -n agentrally-openclaw wait agentinstance/alice --for=condition=Ready --timeout=300s
+kubectl apply -f operator/openclaw/workspace.yaml -f operator/openclaw/definition.yaml -f operator/openclaw/instance.yaml && kubectl -n agentrally-openclaw wait agentinstance/alice --for=condition=Ready --timeout=15m
 ```
 
 On an empty workspace, the startup command writes a minimal local Gateway config with
@@ -80,12 +81,11 @@ Kubernetes readiness does not establish successful channel login or model calls.
 Update the image and apply [definition.yaml](definition.yaml).
 Wait for the Definition's current-generation `Ready` condition, then read
 `status.currentRevision`.
-Set `spec.revision` to that hash and change `spec.restartToken` in
-[instance.yaml](instance.yaml), then apply it.
-For example, use `upgrade-1` as the token.
-A restart without a revision change retains the accepted configuration.
+Set only `spec.revision` in [instance.yaml](instance.yaml) to that hash and apply it.
+OpenClaw restarts in a new Pod with the same Instance, Sandbox and workspace PVC.
+In-flight work can be interrupted.
+Use `restartToken` for a restart at the already accepted revision.
 
-Use a unique token for each restart.
 When a GitOps controller owns the deployment, change these manifests in Git
 and let it reconcile them in the same readiness order.
 
@@ -106,8 +106,9 @@ Retaining the PVC also requires retaining its namespace.
 Group deletion waits for remaining PVCs.
 See [lifecycle and data retention](https://github.com/chizhang21/agentrally-operator/blob/main/docs/usage.md#lifecycle).
 
-Existing-workspace allocations enforce zero spares even if Group policy changes; channel
-consumers and application cron jobs must not run in unassigned replicas.
+OpenClaw starts on demand.
+Its Definition requests no spares, and Alice's existing PVC is bound to her Instance.
+This keeps channel consumers and cron jobs in the assigned assistant.
 
 Suspend stops OpenClaw, including its cron jobs.
 Resume restarts the process with retained files; the Operator does not buffer messages
@@ -133,7 +134,7 @@ It deletes its test resources afterward; the caller owns cluster setup and teard
 
 The test checks HTTP probes, authenticated health RPC and a disabled scheduler job.
 It verifies retained files, config, scheduler state and PVC identity after suspend/resume
-and explicit execution replacement.
+and a revision-only upgrade.
 It also checks revision pinning, zero workspace spares and PVC retention after Instance deletion.
 
 It does not test Kata, external channels, provider onboarding or live model inference.

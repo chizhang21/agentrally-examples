@@ -7,6 +7,7 @@ Complete Agent deployments for
 | --- | --- | --- |
 | [HTTP API Agent](http-api-agent/README.md) | Minimal Agent for verifying deployment, HTTP calls and suspend/resume | None in default demo mode |
 | [OpenClaw](openclaw/README.md) | Resident personal assistant with persistent state | Gateway token and filesystem storage; model/channel setup for application use |
+| [Hermes Agent](hermes/README.md) | Private OpenAI-compatible API with retained sessions | Baseline namespace, filesystem storage, Hermes API bearer key, OpenAI-compatible provider base URL, API key and model ID |
 
 Start with HTTP API Agent to check your installation.
 It uses a public image and returns a fixed response without model requests.
@@ -22,7 +23,13 @@ Install AgentRally Operator and agent-sandbox Core and Extensions using the
 For custom Helm settings, see the
 [installation guide](https://github.com/chizhang21/agentrally-operator/blob/main/docs/installation.md).
 
-The manifests use `arally.io/v1alpha1`.
+The revision-upgrade examples require an Operator that updates the Pod within its existing Sandbox.
+Check that `kubectl explain agentinstance.status.update` succeeds with the CRDs installed by your chart.
+If the field is absent, use the [installation instructions for the current source](https://github.com/chizhang21/agentrally-operator/blob/main/docs/installation.md#local-development-and-testing) before following the upgrade steps.
+
+The manifests use `arally.io/v1alpha1` and work with a standalone Operator.
+Application verification uses port-forward or exec.
+The optional Connector relays Orchestrator management requests.
 Each application guide covers its storage and credential requirements.
 Run its commands from this repository's root.
 
@@ -49,7 +56,7 @@ Use ignored `secrets/` files or your existing secret manager for real values.
 ## Lifecycle and GitOps
 
 Select the manifests for one application as the GitOps source.
-Exclude the optional HTTP Secret template from automatic reconciliation.
+Exclude the HTTP and Hermes placeholder Secret manifests from automatic reconciliation.
 Provide Secrets through your chosen secret manager.
 Keep image sources and test scripts outside the deployment scan.
 Configure dependency ordering so Group namespace creation finishes before namespaced
@@ -63,8 +70,10 @@ Changing a definition publishes a new revision.
 Existing instances retain their accepted revision, including through suspend/resume.
 Apply the updated definition and wait for its current-generation `Ready` condition.
 Read its `status.currentRevision`.
-Set the instance's `spec.revision` to that hash and change `spec.restartToken` in the same update.
-A restart without a revision change retains the instance's accepted configuration.
+Set only the target AgentInstance's `spec.revision` to that hash.
+The Operator replaces its Pod and retains its Sandbox and PVC.
+Other Instances keep their accepted revisions.
+To restart the same revision, change `spec.restartToken`.
 Pin images by digest when reproducible execution matters.
 
 Delete an instance and wait for execution cleanup before deleting its definition.

@@ -4,3 +4,6 @@ metadata:
   name: http-api-agent
 spec:
   namespace: agentrally-http-api-agent
+  # Optional total budget for this Group. Pair it with a request in the Definition.
+  # prewarming:
+  #   replicas: 1

@@ -53,8 +53,8 @@ def main():
         flags = ["-n", namespace] if namespaced else []
         kubectl("patch", resource, name, *flags, "--type=merge", "-p", json.dumps({"spec": spec}))
 
-    def wait(label, check):
-        deadline = time.monotonic() + 360
+    def wait(label, check, timeout=360):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             value = check()
             if value:
@@ -95,12 +95,18 @@ def main():
                 "if(cfg.gateway.mode!=='local'||cfg.gateway.controlUi.enabled!==false)throw Error('config changed')")
         pvc = get("pvc", "alice-state")
         instance = get("agentinstance", "alice")
-        assert pvc["metadata"]["uid"] == pvc_uid == instance["status"]["workspace"]["uid"]
+        status = instance["status"]
+        assert instance["metadata"]["uid"] == instance_uid
+        assert status["sandboxUID"] == first["sandboxUID"]
+        assert status["provisioning"]["claimUID"] == first["provisioning"]["claimUID"]
+        assert pvc["metadata"]["uid"] == pvc_uid == status["workspace"]["uid"]
         assert not pvc["metadata"].get("ownerReferences")
         jobs = json.loads(execute("/app/dist/index.js", "cron", "list", "--all", "--json"))["jobs"]
         assert any(item["id"] == job_id and not item["enabled"] for item in jobs)
 
-    create(load("group.yaml"))
+    group = load("group.yaml")
+    group["spec"]["prewarming"] = {"replicas": 2}
+    create(group)
     print("Testing in temporary Group:", group_name, flush=True)
     try:
         wait("Group readiness", lambda: ready(get("agentgroup", group_name, False)))
@@ -109,7 +115,7 @@ def main():
                 "stringData": {"token": secrets.token_hex(32)}})
         create(load("definition.yaml"))
         create(load("instance.yaml"))
-        instance = wait("OpenClaw readiness", ready_instance)
+        instance = wait("initial image pull and OpenClaw readiness", ready_instance, timeout=900)
         health()
         job = json.loads(execute("/app/dist/index.js", "cron", "add", "--name", "operator-retention",
                                 "--every", "1h", "--command", "printf operator-retention", "--disabled", "--no-deliver", "--json"))
@@ -119,13 +125,13 @@ def main():
                 "'/workspace/.config/openclaw']){fs.mkdirSync(dir,{recursive:true});"
                 "fs.writeFileSync(dir+'/operator-canary','retained-openclaw-state\\n')}")
         pvc_uid = get("pvc", "alice-state")["metadata"]["uid"]
+        instance_uid = instance["metadata"]["uid"]
         first = instance["status"]
         patch("agentinstance", "alice", {"operatingMode": "Suspended"})
         wait("suspension", lambda: ready(get("agentinstance", "alice"), "Suspended"))
         assert get("pod", first["podName"]) is None
         patch("agentinstance", "alice", {"operatingMode": None})
         instance = wait("resume", lambda: ready_instance(previous_pod=first["podUID"]))
-        assert instance["status"]["sandboxName"] == first["sandboxName"]
         health()
         retained()
         print("Suspend/resume retained application state and scheduler job", flush=True)
@@ -145,19 +151,18 @@ def main():
         assert instance["status"]["definition"]["revision"] == previous_revision
         assert instance["status"]["podUID"] == previous_pod
         assert execute("-e", "console.log(process.env.AGENTRALLY_OPENCLAW_TEST_REVISION||'original')") == "original"
-        patch("agentinstance", "alice", {"revision": revision, "restartToken": "openclaw-test-updated"})
-        instance = wait("replacement", lambda: ready_instance(revision, previous_pod))
+        patch("agentinstance", "alice", {"revision": revision})
+        instance = wait("revision upgrade", lambda: ready_instance(revision, previous_pod))
         assert execute("-e", "console.log(process.env.AGENTRALLY_OPENCLAW_TEST_REVISION)") == "updated"
         health()
         retained()
-        patch("agentgroup", group_name, {"prewarming": {"replicas": 2}}, False)
-        wait("Group policy update", lambda: ready(get("agentgroup", group_name, False)))
-        pool = get("sandboxwarmpools.extensions.agents.x-k8s.io", instance["status"]["provisioning"]["poolName"])
+        claim = get("sandboxclaims.extensions.agents.x-k8s.io", instance["status"]["provisioning"]["claimName"])
+        pool = get("sandboxwarmpools.extensions.agents.x-k8s.io", claim["spec"]["warmPoolRef"]["name"])
         assert pool["spec"]["replicas"] == 0
         kubectl("delete", "agentinstance", "alice", "-n", namespace, "--wait=true", "--timeout=360s")
         pvc = get("pvc", "alice-state")
         assert pvc["metadata"]["uid"] == pvc_uid and not pvc["metadata"].get("ownerReferences")
-        print("Replacement and Instance deletion retained the external PVC", flush=True)
+        print("Revision upgrade and Instance deletion retained the external PVC", flush=True)
     finally:
         # Execution must finish cleanup before its external PVC can be removed.
         kubectl("delete", "agentinstance", "alice", "-n", namespace, "--ignore-not-found", "--wait=true", "--timeout=360s")

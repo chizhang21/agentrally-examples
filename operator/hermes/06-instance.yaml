@@ -1,0 +1,15 @@
+apiVersion: arally.io/v1alpha1
+kind: AgentInstance
+metadata:
+  name: hermes
+  namespace: agentrally-hermes
+spec:
+  agentGroupRef:
+    name: hermes
+  definitionRef:
+    name: hermes
+  workspace:
+    mountPath: /opt/data
+    existingClaimRef:
+      name: hermes-home
+    exclusive: true
